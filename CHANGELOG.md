@@ -12,6 +12,7 @@
 - Session logs that record commands, workers, rule firings and failures.
 
 ### Changed
+- `dig` no longer depends on a personal `dig` skill, and says why it comes first.
 - `accept`, `reopen-red`, `repair` and `unlock` ask for your approval.
 - The installer merges `.claude/settings.json`, detects the stack, and installs into the folder you name.
 - Audit findings on a verified feature can go back to `feature-dev`. A mistaken reopen can be cancelled.

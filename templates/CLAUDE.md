@@ -42,7 +42,7 @@ End with: *DO THIS* block → concrete next actions for user, numbered, priority
 ## Skills
 | Moment | Skill |
 |---|---|
-| New feature, change or bug report | `dig` → feature file → `analyze` |
+| New feature, change or bug report | **`dig` first, always** → feature file → `analyze`. Later steps prove the code matches the spec, only `dig` asks if the spec is right |
 | Build | `slice-loop` (uses `brief` + roles) |
 | Worker roles | `role-test-writer` (red), `role-feature-dev` (green), `role-verifier` (audit), `role-debugger` (diagnosis), `role-reader` (big files) |
 | Feature set closed | `retro` |

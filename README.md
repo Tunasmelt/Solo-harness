@@ -20,6 +20,7 @@ You write down what each feature must do. The agent turns that into failing test
 | Forgets everything between sessions | Writes a handoff note after every turn and a resume note before memory is compacted |
 | New work quietly breaks an old feature | `regress` re-runs every finished feature against the new code |
 | Reads or writes secrets | Refuses to open or print `.env`, and to write anything that looks like a real key |
+| Builds the wrong thing, perfectly | `dig` checks a request against the spec, past decisions and simpler options before any test is written |
 | Uses three names for the same thing | Every project term is defined once in the spec |
 
 ## Quick start
@@ -84,6 +85,7 @@ stateDiagram-v2
 
 | Step | Command | What happens |
 |---|---|---|
+| **0. Dig** | `/dig` | For any new feature, change or bug: is it worth building, for whom, and what does it touch? Ends in a feature file or issue line you agreed to |
 | **1. Check the docs** | `analyze` | Every requirement needs a known component and at least one acceptance line. IDs must be unique, no template text may be left, and no open question may touch an acceptance line |
 | **2. Red** | `brief FEAT-001 test-writer`, then `record-red FEAT-001` | A worker writes one acceptance test per line, edge case and issue. The harness runs them: each new test must **fail**, and not because of a typo or a bad import. For a module that doesn't exist yet, the worker first adds an empty stub |
 | **3. Freeze** | `freeze FEAT-001` | Hashes the tests, saves a copy and makes them read-only |
@@ -126,6 +128,12 @@ Nine skills ship with the harness. The orchestrator uses four. The other five ar
 ### Orchestrator skills
 
 **`dig`: decide what to build.** For a new feature, change request or bug report. It reads the spec, architecture and past decisions, checks whether something simpler would do, and recommends a scope. Once you agree, it writes the feature file or issue line and runs `analyze`. It never writes code, and it stops if the request conflicts with a non-goal.
+
+> **Why `dig` matters most.** Everything after it proves the code matches the spec. Nothing after it asks whether the spec is right. If an acceptance line describes the wrong thing, the harness will lock it, build it, verify it and audit it, and every check will be green.
+>
+> `dig` is also the cheapest place to change your mind. Before the freeze, a wrong line is a text edit. After it, you have to reopen the feature, record a new red and freeze again.
+>
+> No hook forces this step, so it's a habit to keep: **no new feature, change or bug fix without `/dig` first.** For a brand-new project, the kickoff interview does this job.
 
 **`slice-loop`: run the build.** The main loop: get oriented, take one small slice, prove it with a real check, audit it, commit or open a PR, move on. It stops and asks when the spec is unclear, a test looks wrong, or the same check fails twice. Settings live in `.loop.json`, which it creates with you on the first run.
 
@@ -172,7 +180,7 @@ The harness keeps its own records in `.harness/`, which git ignores. They stay o
 ## Limits
 
 - **It stops mistakes and shortcuts, not attackers.** Everything runs under your user account. A disguised shell command can still change a locked test, but the change is caught right after and `verify` checks the hashes again. Harness records carry a checksum, which someone determined could recompute.
-- **Some steps rely on the agent.** Running the audit, `regress` and `retro` is an instruction in a skill, not something a hook forces.
+- **Some steps rely on the agent.** Running `dig`, the audit, `regress` and `retro` is an instruction in a skill, not something a hook forces.
 - **"Failed for the right reason" is partly your call.** The harness rejects typos, bad imports and setup errors. Whether the failure matches the intent needs a person.
 - **Secrets are matched by pattern.** Ten common kinds of key are covered. Add your own under `secret_patterns`.
 - **`verify` needs your code committed.** Bookkeeping docs such as `HANDOFF.md` and `CHANGELOG.md` don't count.
