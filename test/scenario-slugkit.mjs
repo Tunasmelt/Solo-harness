@@ -84,7 +84,7 @@ export default {
     'docs/SPEC.md': '# slugkit — spec\n\n## Intent\nPost titles become stable, readable URL slugs.\n\n## Tech stack\nNode 22, ESM, Vitest 5. Fixed; changes go through an ADR.\n\n## Terminology\n| Term | Meaning | Not to be confused with |\n| --- | --- | --- |\n| title | the human-written post heading | name |\n| slug | the URL-safe segment derived from a title | id, path |\n\n## Features\n- FEAT-001 Slugs\n',
     'docs/features/FEAT-001.md': feature,
   },
-  setup: 'cp -r /home/claude/vitest-cache/node_modules . && cp /home/claude/vitest-cache/package-lock.json .',
+  setup: 'npm install --no-audit --no-fund --silent',
   config: {
     protected_branches: ['main'],
     docs_globs: ['docs/**', '*.md'],
