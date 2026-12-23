@@ -38,6 +38,8 @@ Then, in your project:
 3. Commit, then switch to a branch: `git switch -c feat/feat-001`. Code edits on `main` are blocked.
 4. Open Claude Code there and run `/slice-loop`.
 
+**Starting from just an idea?** The optional [kickoff skill](kickoff/SKILL.md) interviews you, writes the docs from your answers, installs the harness and stops once `analyze` is clean. To add it: `mkdir -p ~/.claude/skills/solo-harness && cp solo-harness/kickoff/SKILL.md ~/.claude/skills/solo-harness/`.
+
 **Another stack?** Copy the nearest file from `templates/` to `.claude/harness.config.json` and edit the test command (it must write a JUnit report), test folders and role tools. Until that file exists, code edits are refused.
 
 ## How it works
@@ -204,6 +206,8 @@ For `drive.mjs`, the target folder is deleted and recreated on each run.
 | `templates/` | What your project gets: `CLAUDE.md`, docs and config presets |
 | `CLAUDE.md`, `.harness-source` | For working on this repo only. Not installed |
 | `install.mjs` | The installer |
+| `kickoff/` | Optional skill for turning an idea into a ready project. Installed by hand, not by `install.mjs` |
+| `CHANGELOG.md` | What changed in each version |
 | `test/` | Self-tests and the two dummy projects |
 | `research/` | Notes comparing this with Matt Pocock's workflow |
 
