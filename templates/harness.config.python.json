@@ -1,0 +1,137 @@
+{
+  "protected_branches": [
+    "main"
+  ],
+  "docs_globs": [
+    "docs/**",
+    "*.md"
+  ],
+  "guarded": [
+    ".claude/**",
+    ".harness/**",
+    "pytest.ini",
+    ".github/**",
+    ".env*"
+  ],
+  "closeout_paths": [
+    "docs/CHANGELOG.md",
+    "docs/HANDOFF.md"
+  ],
+  "secret_patterns": {
+    "anthropic": "sk-ant-[A-Za-z0-9_-]{20,}",
+    "github": "ghp_[A-Za-z0-9]{30,}"
+  },
+  "hard_stops": {
+    "force push": "git\\s+push\\s+.*(--force|-f\\b)",
+    "push to main": "git\\s+push\\s+\\S+\\s+main",
+    "reset --hard": "git\\s+reset\\s+--hard",
+    "rm -rf": "rm\\s+-rf?\\s"
+  },
+  "packet_max_bytes": 6144,
+  "return_max_bytes": 2048,
+  "spill_max_bytes": 4096,
+  "lock_stale_min": 30,
+  "return_forbidden": [
+    "sk-ant-"
+  ],
+  "freeze_chmod": true,
+  "roles": {
+    "test-writer": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash(python3 -m pytest:*)"
+      ],
+      "evidence": [
+        "failing run per mapped id"
+      ]
+    },
+    "feature-dev": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash(python3 -m pytest:*)"
+      ],
+      "evidence": [
+        "passing run"
+      ]
+    },
+    "verifier": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)"
+      ],
+      "evidence": [
+        "findings.md"
+      ]
+    },
+    "debugger": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Bash(python3 -m pytest:*)",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)"
+      ],
+      "evidence": [
+        "diagnosis.md"
+      ]
+    }
+  },
+  "test": {
+    "command": [
+      "python3",
+      "-m",
+      "pytest",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "--junitxml={junit}",
+      "{tests}"
+    ],
+    "cwd": ".",
+    "env_allow": [
+      "PATH",
+      "HOME"
+    ],
+    "env_set": {
+      "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "acceptance_globs": [
+      "tests/acceptance/**"
+    ],
+    "unit_globs": [
+      "tests/unit/**"
+    ],
+    "unit_paths": [
+      "tests/unit"
+    ],
+    "frozen_extra": [
+      "pytest.ini",
+      "tests/conftest.py"
+    ],
+    "invalid_red_pattern": "NameError|ImportError|ModuleNotFoundError|SyntaxError|IndentationError|fixture .* not found",
+    "lockfiles": [
+      "requirements.txt"
+    ],
+    "runtime_probe": [
+      "python3",
+      "--version"
+    ],
+    "timeout_s": 120
+  }
+}
