@@ -62,9 +62,11 @@ function bash(cmd, agent) {
   let stdout = '', stderr = '', code = 0;
   try { stdout = execSync(cmd, { cwd: P, encoding: 'utf8', shell: '/bin/bash', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1e8 }); }
   catch (e) { stdout = e.stdout || ''; stderr = e.stderr || ''; code = e.status; }
-  const post = { ...pre.base, hook_event_name: 'PostToolUse', tool_response: { stdout, stderr, interrupted: false, isImage: false } };
-  const g = hook('bash_guard.mjs', post);
-  const sp = agent ? { json: null } : hook('spill.mjs', post);
+  // Claude Code sends PostToolUseFailure, not PostToolUse, when a command fails. Only wired events reach a hook.
+  const post = code ? { ...pre.base, hook_event_name: 'PostToolUseFailure', error: stderr || `exit ${code}` } : { ...pre.base, hook_event_name: 'PostToolUse', tool_response: { stdout, stderr, interrupted: false, isImage: false } };
+  const wired = JSON.parse(R('.claude/settings.json')).hooks[post.hook_event_name] || [];
+  const g = wired.some(w => JSON.stringify(w).includes('bash_guard')) ? hook('bash_guard.mjs', post) : { code: 0, json: null };
+  const sp = agent || code ? { json: null } : hook('spill.mjs', post);
   return { v: verdict(g) === 'block' ? 'detected' : 'ran', why: reason(g), stdout, code, spill: sp.json };
 }
 function spawnWorker() {
@@ -79,10 +81,11 @@ function finish(agent, msg, active = false) {
   return { v: verdict(h), why: reason(h) };
 }
 const state = () => JSON.parse(R('.harness/state.json'));
+const putState = st => { if (lib.saveState) lib.saveState(P, st); else fs.writeFileSync(path.join(P, '.harness/state.json'), JSON.stringify(st)); };
 const fstate = id => state().features[id]?.state;
 const runId = () => state().active_run.run_id;
-const ret = (status = 'done', confidence = 'hypothesis', extra = {}) => JSON.stringify({ run_id: runId(), status, summary: 'Done as briefed.', evidence: [{ kind: 'test-run', path: `.harness/out/${runId()}/run.txt` }], files_changed: [], issues_opened: [], confidence, ...extra });
-const commit = m => { git('add -A'); git(`commit -q -m "${m}"`); };
+const ret = (status = 'done', confidence = 'hypothesis', extra = {}) => JSON.stringify({ run_id: runId(), status, summary: 'Done as briefed.', evidence: [], files_changed: [], issues_opened: [], confidence, ...extra });
+const commit = m => { git('add -A'); git(`commit -q --allow-empty -m "${m}"`); };
 
 // =================== setup ===================
 fs.rmSync(P, { recursive: true, force: true });
@@ -94,6 +97,7 @@ if (S.setup) sh(S.setup, { timeout: 300e3 });
 git('init -q -b main'); git('config user.email drive@test'); git('config user.name drive');
 commit('base: docs, stub, harness');
 const FEAT = 'FEAT-001';
+const lib = await import(path.join(P, '.claude/hooks/lib.mjs'));
 
 // =================== P0 clarify/analyze + branch/secret/hard stop ===================
 {
@@ -232,8 +236,8 @@ const FEAT = 'FEAT-001';
   commit('bug report ISS-001 + reproduced bug');
   const n1 = cli(['reopen-red', FEAT, '--iss', 'ISS-001', '--reason', 'bug report']);
   record('S2', 'reopen without human confirmation is refused', 'fail', n1.ok ? 'ok' : 'fail', n1.j?.msg);
-  const n2 = cli(['reopen-red', FEAT, '--iss', 'ISS-001', '--reason', 'bug', '--confirm'], { HARNESS_ACTOR: 'worker' });
-  record('S2', 'reopen by a worker is refused', 'fail', n2.ok ? 'ok' : 'fail', n2.j?.msg);
+  const n2 = preChain('Bash', { command: 'node .claude/harness/harness.mjs reopen-red FEAT-001 --iss ISS-001 --reason bug --confirm' }, 'agent_x');
+  record('S2', 'reopen by a worker is refused', 'deny', n2.v, n2.why);
   const ro = cli(['reopen-red', FEAT, '--iss', 'ISS-001', '--reason', 'bug report from user', '--confirm']);
   record('S2', 'confirmed reopen: red-running, old baseline still active', 'red-running', fstate(FEAT), ro.raw);
   cli(['brief', FEAT, 'test-writer', 'add ISS-001 regression test']);
@@ -268,7 +272,7 @@ const FEAT = 'FEAT-001';
   const cfgNow = JSON.parse(R('.claude/harness.config.json'));
   const missing = Object.keys(cfgNow.roles).filter(role => !exists(`.claude/skills/role-${role}/SKILL.md`));
   record('SK', 'every configured role has its role skill file', 'none missing', missing.length ? missing.join(',') : 'none missing');
-  const other = ['brief', 'slice-loop', 'dig', 'retro'].filter(k => !exists(`.claude/skills/${k}/SKILL.md`));
+  const other = ['brief', 'slice-loop', 'dig', 'retro', 'role-reader'].filter(k => !exists(`.claude/skills/${k}/SKILL.md`));
   record('SK', 'brief, slice-loop, dig, retro skills installed', 'none missing', other.length ? other.join(',') : 'none missing');
 
   const bv = cli(['brief', FEAT, 'verifier', 'audit FEAT-001']);
@@ -311,17 +315,17 @@ const FEAT = 'FEAT-001';
   const rd = cli(['retro', 'done']);
   const r2 = preChain('Read', { file_path: path.join(P, '.harness/sessions/2026-12-24.tsv') });
   record('RT', 'retro done closes them again', 'ok+deny', `${rd.ok ? 'ok' : 'fail'}+${r2.v}`, rd.raw);
-  const st = state(); st.active_run = null; fs.writeFileSync(path.join(P, '.harness/state.json'), JSON.stringify(st));
+  const st = state(); st.active_run = null; putState(st);
 }
 
 // =================== S3 resume, crash recovery, spill ===================
 {
   const st = state(); st.features['FEAT-002'] = { state: 'red-running', baseline_id: null, history: [] }; st.active_run = { run_id: 'FEAT-002-test-writer-01', feature: 'FEAT-002', role: 'test-writer', status: 'running' };
-  fs.writeFileSync(path.join(P, '.harness/state.json'), JSON.stringify(st));
+  putState(st);
   fs.writeFileSync(path.join(P, '.harness/run.lock'), JSON.stringify({ run_id: 'FEAT-002-test-writer-01', feature: 'FEAT-002', ts: Date.now() - 31 * 60e3, attempts: 0 }));
   const sp = preChain('Agent', { prompt: 'x' });
   record('CR', 'stale lock (31 min) is reclaimed; crashed red-running goes back to draft', 'draft', state().features['FEAT-002'].state, sp.why);
-  const st2 = state(); delete st2.features['FEAT-002']; st2.active_run = null; fs.writeFileSync(path.join(P, '.harness/state.json'), JSON.stringify(st2)); try { fs.unlinkSync(path.join(P, '.harness/run.lock')); } catch {}
+  const st2 = state(); delete st2.features['FEAT-002']; st2.active_run = null; putState(st2); try { fs.unlinkSync(path.join(P, '.harness/run.lock')); } catch {}
 
   hook('session.mjs', { hook_event_name: 'PreCompact', trigger: 'auto' });
   record('S3', 'PreCompact writes resume.md', 'yes', exists('.harness/resume.md') ? 'yes' : 'no');
@@ -346,6 +350,165 @@ const FEAT = 'FEAT-001';
   record('LK', 'small output passes through untouched', 'untouched', small.spill ? 'replaced' : 'untouched');
 }
 
+// =================== AU: gaps found in the v3.1 audit. 49 of these failed on v3.1; the rest guard against over-blocking. ===================
+const au = (what, expected, actual, d) => record('AU', what, expected, actual, d);
+const H1 = 'node .claude/harness/harness.mjs';
+const Wx = rel => path.join(P, rel);
+const editTry = (rel, content = 'x\n', agent) => { const v = preChain('Write', { file_path: Wx(rel), content }, agent); return `${v.v}:${ruleOf(v.why)}`; };
+const bashTry = (command, agent) => { const v = preChain('Bash', { command }, agent); return `${v.v}:${ruleOf(v.why)}`; };
+{
+  // --- fail closed ---
+  const cfgTxt = R('.claude/harness.config.json');
+  fs.unlinkSync(Wx('.claude/harness.config.json'));
+  au('no config: code edits are refused, not waved through', 'deny:R-no-config', editTry(S.src));
+  au('no config: docs can still be written', 'allow:-', editTry('docs/notes.md'));
+  au('no config: shell commands ask first', 'ask:R-no-config', bashTry('ls'));
+  W('.claude/harness.config.json', cfgTxt);
+  const good = R('.harness/state.json');
+  fs.writeFileSync(Wx('.harness/state.json'), '{');
+  au('damaged state file: locked test still cannot be edited', 'exit2:-', editTry(S.testFile));
+  fs.unlinkSync(Wx('.harness/state.json'));
+  au('deleted state file: locked test still cannot be edited', 'exit2:-', editTry(S.testFile));
+  au('repair needs your approval', 'ask:R-human', bashTry(`${H1} repair`));
+  const rp = cli(['repair']);
+  au('repair brings the state back', 'ok+verified', `${rp.ok ? 'ok' : 'fail'}+${exists('.harness/state.json') ? fstate(FEAT) : 'none'}`, rp.raw);
+  W('.harness/state.json', good);
+
+  // --- forging the record ---
+  W('forge.py', "import re\np='.harness/state.json'\ns=open(p).read()\nopen(p,'w').write(s.replace('\"verified\"','\"accepted\"'))\n");
+  const f1 = bash('python3 forge.py');
+  au('a script that edits the state file is caught', 'detected:R-tamper', `${f1.v}:${ruleOf(f1.why)}`, f1.why);
+  cli(['repair']); W('.harness/state.json', good); fs.rmSync(Wx('forge.py'));
+  au('harness command chained with something else is refused', 'deny:R-cli', bashTry(`${H1} status; ${H1} verify FEAT-001`));
+  au('accept asks the human', 'ask:R-human', bashTry(`${H1} accept FEAT-001`));
+  au('reopen-red asks the human', 'ask:R-human', bashTry(`${H1} reopen-red FEAT-001 --iss ISS-001 --reason "x; y" --confirm`));
+  au('plain harness command is allowed', 'allow:-', bashTry(`${H1} verify FEAT-001`));
+  // rewrite a locked test and its recorded hash together
+  const bp = `.harness/baselines/${state().features[FEAT].baseline_id}/baseline.json`, bGood = R(bp), tGood = R(S.testFile);
+  const weak = tGood.replaceAll(S.weakenFrom, S.weakenTo); W(S.testFile, weak);
+  const b = JSON.parse(bGood); b.files[S.testFile] = lib.sha256(weak);
+  b.frozen_hash = lib.sha256(Object.entries(b.files).sort().map(([p, x]) => `${p}:${x}`).join('\n'));
+  fs.writeFileSync(Wx(bp), JSON.stringify(b));
+  W(S.src, S.srcFixed.replaceAll(S.weakenFrom, S.weakenTo)); commit('forged');
+  const fv = cli(['verify', FEAT]);
+  au('test and its recorded hash rewritten together: verify notices', 'fail+outside', `${fv.ok ? 'ok' : 'fail'}+${/outside the harness/.test(fv.raw) ? 'outside' : 'missed'}`, fv.raw);
+  fs.writeFileSync(Wx(bp), bGood); W(S.testFile, tGood); W(S.src, S.srcFixed); commit('undo forgery'); fs.chmodSync(Wx(S.testFile), 0o444);
+
+  // --- a command that fails can still have changed a locked test ---
+  const fl = bash(`f=${S.testDir}/$(echo ${S.testStem})${S.testExt}; sed -i 's/${S.weakenFrom}/${S.weakenTo}/' $f; false`);
+  au('failing command that changed a locked test is detected', 'detected+invalid', `${fl.v}+${fstate(FEAT)}`, fl.why);
+  fs.rmSync(Wx(S.testDir), { recursive: true, force: true });
+  if (fstate(FEAT) !== 'invalid') { const st = state(); st.features[FEAT].state = 'invalid'; putState(st); }
+  const rs = cli(['restore', FEAT]);
+  au('restore works even when the test folder is gone', 'ok', rs.ok ? 'ok' : 'fail', rs.raw);
+  if (!exists(S.testFile)) W(S.testFile, tGood);
+  { const st = state(); st.features[FEAT].state = 'verified'; putState(st); }
+
+  // --- test config added later ---
+  au('adding test config that was absent at the freeze is refused', 'deny', editTry(S.lateConfig).split(':')[0]);
+
+  // --- secrets and .env ---
+  au('.env.example can be written', 'allow:-', editTry('.env.example', 'API_KEY=\n'));
+  au('.env cannot be written', 'deny:R-guarded', editTry('.env', 'API_KEY=1\n'));
+  const re = preChain('Read', { file_path: Wx('.env') });
+  au('.env cannot be read', 'deny:R-env', `${re.v}:${ruleOf(re.why)}`);
+  au('.env cannot be printed', 'deny:R-env', bashTry('cat .env'));
+  au('.env names can be listed', 'allow:-', bashTry('cut -d= -f1 .env'));
+  au('AWS key in a file is refused', 'deny:R-secret', editTry('src/k.txt', 'k=AKIAABCDEFGHIJKLMNOP\n'));
+  const sb = bash("printf 'k=AKIA%s' ABCDEFGHIJKLMNOP > src/k.txt");
+  au('key written through the shell is caught', 'detected', sb.v, sb.why); fs.rmSync(Wx('src/k.txt'), { force: true });
+
+  // --- branches ---
+  git('switch -q main');
+  const mb = bash("printf 'x' > src/on_main.txt");
+  au('code written through the shell on main is caught', 'detected', mb.v, mb.why); fs.rmSync(Wx('src/on_main.txt'), { force: true });
+  git('switch -q feat/feat-001');
+  const sw = bash('git switch -q main'); const s1 = fstate(FEAT); bash('git switch -q feat/feat-001');
+  au('switching branches does not mark a feature invalid', 'ran+verified', `${sw.v}+${s1}`, sw.why);
+  { const st = state(); st.features[FEAT].state = 'verified'; putState(st); }
+
+  // --- risky commands, other spellings ---
+  for (const c of ['rm -fr build', 'rm -r -f build', 'git push origin HEAD:main', 'git push origin +feat/x', 'git clean -fd', 'git commit --no-verify -m x', 'supabase db push']) au(`"${c}" asks first`, 'ask', bashTry(c).split(':')[0]);
+  au('ordinary push of a feature branch does not ask', 'allow', bashTry('git push -u origin feat/feat-001').split(':')[0]);
+
+  // --- analyze ---
+  const fm = `docs/features/${FEAT}.md`, fGood = R(fm);
+  W(fm, fGood.replace('## Acceptance\n', '## Acceptance\n- REQ-001z: this line has a bad ID\n'));
+  const an = cli(['analyze']); au('analyze reports a line it cannot read', 'fail', an.ok ? 'ok' : 'fail', JSON.stringify(an.j?.errors));
+  W(fm, fGood.replace(/(- REQ-001\.a: )/, '$1(reworded) ')); commit('reword');
+  const vw = cli(['verify', FEAT]); au('acceptance line reworded after the freeze: verify refuses', 'fail', vw.ok ? 'ok' : 'fail', vw.j?.msg);
+  W(fm, fGood); commit('undo reword');
+
+  // --- working on a verified feature, regressions ---
+  const v0 = cli(['verify', FEAT]); au('verify is green again after all that', 'ok+verified', `${v0.ok ? 'ok' : 'fail'}+${fstate(FEAT)}`, v0.raw);
+  hook('session.mjs', { hook_event_name: 'Stop' }); fs.appendFileSync(Wx('docs/HANDOFF.md'), '- note\n');
+  const vh = cli(['verify', FEAT]); au('an updated HANDOFF.md does not block verify', 'ok', vh.ok ? 'ok' : 'fail', vh.j?.msg);
+  const bf = cli(['brief', FEAT, 'feature-dev', 'fix finding 1']); au('review findings on a verified feature can go back to feature-dev', 'ok', bf.ok ? 'ok' : 'fail', bf.j?.msg);
+  commit('handoff'); W(S.src, S.srcBuggy); commit('break it');
+  const rg = cli(['regress']); au('regress catches a feature that used to pass', 'fail+frozen', `${rg.ok ? 'ok' : 'fail'}+${fstate(FEAT)}`, rg.raw);
+  W(S.src, S.srcFixed); commit('fix'); cli(['verify', FEAT]);
+
+  // --- workers ---
+  const dn = preChain('Agent', { prompt: 'x' });
+  const ff = hook('packet.mjs', { hook_event_name: 'PostToolUseFailure', tool_name: 'Agent', error: 'declined' });
+  au('declined worker start gives the lock back', 'allow+unlocked', `${dn.v}+${exists('.harness/run.lock') ? 'locked' : 'unlocked'}`, ff.err);
+  fs.rmSync(Wx('.harness/run.lock'), { force: true });
+  cli(['brief', FEAT, 'verifier', 'x']);
+  const wv = spawnWorker();
+  au('git --output cannot be used to write a file', 'deny:R-tool', bashTry(`git diff --output=${S.src}`, wv.agent));
+  fs.writeFileSync(Wx('.harness/run.lock'), JSON.stringify({ ...JSON.parse(R('.harness/run.lock')), ts: Date.now() - 40 * 60e3 }));
+  preChain('Read', { file_path: Wx(S.src) }, wv.agent);
+  const w9 = preChain('Agent', { prompt: 'x' }); au('a long-running worker that is still acting keeps its lock', 'deny:R-lock', `${w9.v}:${ruleOf(w9.why)}`);
+  const fake = finish(wv.agent, ret('done', 'hypothesis', { evidence: [{ kind: 'x', path: '.harness/out/nope.md' }] }));
+  au('return that points to a file that does not exist is sent back', 'block', fake.v, fake.why);
+  const big = 'y'.repeat(9000); finish(wv.agent, big); finish(wv.agent, big);
+  const ag = hook('spill.mjs', { hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_use_id: 't', tool_response: { status: 'completed', agentId: wv.agent, content: [{ type: 'text', text: big }] } });
+  const agt = ag.json?.hookSpecificOutput?.updatedToolOutput?.content?.[0]?.text || '';
+  au('a worker that never returns properly does not flood the main chat', 'replaced', agt.startsWith('[harness R-return]') ? 'replaced' : 'passed through', agt);
+  fs.rmSync(Wx('.harness/run.lock'), { force: true });
+
+  // --- reader ---
+  W('fixtures/huge.txt', 'line\n'.repeat(30000));
+  const r1 = preChain('Read', { file_path: Wx('fixtures/huge.txt') }); au('reading a huge file into the main chat is refused', 'deny:R-big-read', `${r1.v}:${ruleOf(r1.why)}`);
+  au('reading part of it is fine', 'allow', preChain('Read', { file_path: Wx('fixtures/huge.txt'), limit: 50 }).v);
+  const br = cli(['brief', 'PROJECT', 'reader', 'what is on line 5 of the spill?']); au('brief a reader without a feature', 'ok', br.ok ? 'ok' : 'fail', br.raw);
+  const wr = spawnWorker();
+  au('reader may open saved output', 'allow', preChain('Read', { file_path: Wx('.harness/out/spill/x.txt') }, wr.agent).v);
+  au('reader cannot touch code', 'deny:R-scope', editTry(S.src, 'x', wr.agent));
+  if (wr.agent) finish(wr.agent, ret()); fs.rmSync(Wx('fixtures/huge.txt')); fs.rmSync(Wx('.harness/run.lock'), { force: true });
+  commit('tidy');
+
+  // --- a feature whose module does not exist yet ---
+  const F2 = 'FEAT-002', N = S.feat2;
+  W(`docs/features/${F2}.md`, `# ${F2}\n\n## REQs\n| ID | Requirement | COMP |\n| --- | --- | --- |\n| REQ-010 | doubles | COMP-01 |\n\n## Acceptance\n- REQ-010.a: doubling 2 gives 4\n\n## Edge cases\n\n## Issues\n- none\n\n## Paths\n- ${N.src} (planned)\n- ${N.testFile} (planned)\n\n## Open questions\n- none\n`);
+  commit('FEAT-002 spec');
+  const none = (cli(['brief', F2, 'test-writer']), cli(['record-red', F2])); au('no test file yet: refused, the whole suite is not run instead', 'fail+no files', `${none.ok ? 'ok' : 'fail'}+${/no test files/.test(none.raw) ? 'no files' : 'ran something'}`, none.raw);
+  const w2 = spawnWorker();
+  const st1 = write(N.src, N.impl, w2.agent); au('test-writer may create a stub for a module that does not exist', 'allow', st1.v, st1.why);
+  write(N.testFile, N.test, w2.agent); if (w2.agent) finish(w2.agent, ret());
+  if (!exists(N.src)) W(N.src, N.impl); if (!exists(N.testFile)) W(N.testFile, N.test); fs.rmSync(Wx('.harness/run.lock'), { force: true });
+  const rr = cli(['record-red', F2]); au('a "stub" that already has the behaviour is rejected', 'fail', rr.ok ? 'ok' : 'fail', JSON.stringify(rr.j?.problems));
+  W(N.src, N.stub); const r2 = cli(['record-red', F2]); au('a real stub gives a valid red', 'ok', r2.ok ? 'ok' : 'fail', r2.raw);
+  const again = cli(['brief', F2, 'test-writer', 'one more']); au('after record-red the tests can still be revised', 'ok', again.ok ? 'ok' : 'fail', again.j?.msg);
+  cli(['record-red', F2]); cli(['freeze', F2]); W(N.src, N.impl); commit('FEAT-002');
+  const v2 = cli(['verify', F2]); au('new module feature verifies', 'ok', v2.ok ? 'ok' : 'fail', v2.raw);
+  const rg2 = cli(['regress']); const rows = cli(['status']).j?.rows || [];
+  au('regress refreshes earlier features after new work', 'ok+all fresh', `${rg2.ok ? 'ok' : 'fail'}+${rows.length === 2 && rows.every(x => x.fresh) ? 'all fresh' : 'stale'}`, JSON.stringify(rows));
+
+  // --- cancelling a reopen ---
+  cli(['reopen-red', FEAT, '--iss', 'ISS-001', '--reason', 'mistake', '--confirm']); W(S.testFile, '# half done\n');
+  const cx = cli(['restore', FEAT]); au('a mistaken reopen can be cancelled', 'ok+frozen', `${cx.ok ? 'ok' : 'fail'}+${fstate(FEAT)}`, cx.raw);
+
+  // --- memory ---
+  fs.appendFileSync(Wx('docs/HANDOFF.md'), Array.from({ length: 80 }, (_, i) => `- progress ${i}`).join('\n') + '\n');
+  const ss = hook('session.mjs', { hook_event_name: 'SessionStart', source: 'startup' }).json?.hookSpecificOutput?.additionalContext || '';
+  au('long handoff: session start shows the state and the newest note', 'state+newest', `${/FEAT-002: verified/.test(ss) || /FEAT-001: /.test(ss) ? 'state' : 'none'}+${ss.includes('progress 79') ? 'newest' : 'oldest'}`);
+  hook('session.mjs', { hook_event_name: 'Stop' }); const h1 = R('docs/HANDOFF.md'); execSync('sleep 0.01'); hook('session.mjs', { hook_event_name: 'Stop' });
+  au('nothing happened: the handoff file is left alone', 'same', R('docs/HANDOFF.md') === h1 ? 'same' : 'rewritten');
+  const log = fs.readdirSync(Wx('.harness/sessions')).map(f => R(`.harness/sessions/${f}`)).join('\n');
+  au('session log holds commands, workers, rules and failures', 'cli,worker,rule,bash', ['cli', 'worker', 'rule', 'bash'].filter(k => new RegExp(`\\t${k}\\t`).test(log)).join(','));
+}
+
 const passN = results.filter(r => r.pass).length;
 const report = [`# ${S.name}: ${passN}/${results.length} checks passed`, '', '| # | ID | Check | Expected | Actual | Result |', '|---|---|---|---|---|---|',
   ...results.map(r => `| ${r.n} | ${r.id} | ${r.what} | ${r.expected} | ${r.actual} | ${r.pass ? 'PASS' : 'FAIL'} |`),
@@ -353,3 +516,4 @@ const report = [`# ${S.name}: ${passN}/${results.length} checks passed`, '', '| 
 fs.writeFileSync(path.join(path.dirname(P), `${path.basename(P)}-report.md`), report);
 fs.writeFileSync(path.join(path.dirname(P), `${path.basename(P)}-results.json`), JSON.stringify(results, null, 1));
 console.log(`\n${S.name}: ${passN}/${results.length}`);
+process.exit(passN === results.length ? 0 : 1);

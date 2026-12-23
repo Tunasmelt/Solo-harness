@@ -12,7 +12,7 @@ Only when the last feature in a phase reaches `accepted`, or when the human asks
 
 ## Steps
 1. `node .claude/harness/harness.mjs retro start` (opens read access to `.harness/sessions/`).
-2. Read, in this order: `.harness/hits.jsonl` (rule firings), `.harness/sessions/*.tsv` since the last retro, `docs/HANDOFF.md`, the `findings.md` and `diagnosis.md` files in `.harness/out/` since the last retro, and the CHANGELOG lines for the phase.
+2. Read, in this order: `.harness/hits.jsonl` (rule firings), `.harness/sessions/*.tsv` since the last retro (columns: time, kind, run, what, result, detail; kinds: session, cli, worker, rule, bash), `docs/HANDOFF.md`, the `findings.md` and `diagnosis.md` files in `.harness/out/` since the last retro, and the CHANGELOG lines for the phase.
 3. Group what you find into mistake *types*. Keep a type only if it happened **twice or more**, or once with real cost. Keep a finding only if it still holds in six months and would change what the next agent does.
 4. Sort each kept type:
 

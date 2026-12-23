@@ -1,4 +1,7 @@
 // Dummy project 1: Python 3 + pytest. Discount calculator.
+import fs from 'node:fs';
+const preset = JSON.parse(fs.readFileSync(new URL('../templates/harness.config.python.json', import.meta.url), 'utf8'));
+
 const feature = `# FEAT-001 — Discount codes
 
 ## Intent
@@ -68,29 +71,7 @@ export default {
     'docs/SPEC.md': '# pricecalc — spec\n\n## Intent\nCheckout shows the right price after a discount code.\n\n## Tech stack\nPython 3.13, pytest 9. Fixed; changes go through an ADR.\n\n## Terminology\n| Term | Meaning | Not to be confused with |\n| --- | --- | --- |\n| code | the string a shopper types at checkout | coupon (not used) |\n| price | an integer number of cents | amount, total |\n\n## Features\n- FEAT-001 Discount codes\n',
     'docs/features/FEAT-001.md': feature,
   },
-  config: {
-    protected_branches: ['main'],
-    docs_globs: ['docs/**', '*.md'],
-    guarded: ['.claude/**', '.harness/**', 'pytest.ini', '.github/**', '.env*'],
-    closeout_paths: ['docs/CHANGELOG.md', 'docs/HANDOFF.md'],
-    secret_patterns: { anthropic: 'sk-ant-[A-Za-z0-9_-]{20,}', github: 'ghp_[A-Za-z0-9]{30,}' },
-    hard_stops: { 'force push': 'git\\s+push\\s+.*(--force|-f\\b)', 'push to main': 'git\\s+push\\s+\\S+\\s+main', 'reset --hard': 'git\\s+reset\\s+--hard', 'rm -rf': 'rm\\s+-rf?\\s' },
-    packet_max_bytes: 6144, return_max_bytes: 2048, spill_max_bytes: 4096, lock_stale_min: 30,
-    return_forbidden: ['ZQX-LEAK-7731', 'sk-ant-'],
-    freeze_chmod: true,
-    roles: {
-      'test-writer': { tools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash(python3 -m pytest:*)'], evidence: ['failing run per mapped id'] },
-      'feature-dev': { tools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash(python3 -m pytest:*)'], evidence: ['passing run'] },
-      verifier: { tools: ['Read', 'Grep', 'Glob', 'Write', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)'], evidence: ['findings.md'] },
-      debugger: { tools: ['Read', 'Grep', 'Glob', 'Write', 'Bash(python3 -m pytest:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)'], evidence: ['diagnosis.md'] },
-    },
-    test: {
-      command: ['python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '--junitxml={junit}', '{tests}'],
-      cwd: '.', env_allow: ['PATH', 'HOME'], env_set: { PYTHONDONTWRITEBYTECODE: '1' },
-      acceptance_globs: ['tests/acceptance/**'], unit_globs: ['tests/unit/**'], unit_paths: ['tests/unit'], frozen_extra: ['pytest.ini', 'tests/conftest.py'],
-      invalid_red_pattern: 'NameError|ImportError|ModuleNotFoundError|SyntaxError|IndentationError|fixture .* not found', lockfiles: ['requirements.txt'], runtime_probe: ['python3', '--version'], timeout_s: 120,
-    },
-  },
+  config: { ...preset, return_forbidden: ['ZQX-LEAK-7731'] },
   src: 'src/pricecalc/discount.py',
   srcImpl: `CODES = {"SAVE10": 10, "FREE100PLUS": 120}
 
@@ -135,4 +116,6 @@ def test_ISS_001_codes_with_surrounding_spaces_work():
   unitCmd: 'python3 -m pytest -q -p no:cacheprovider tests/unit',
   reviewId: 'REQ-002.b',
   unrelated: 'src/pricecalc/util.py',
+  lateConfig: 'tests/conftest.py',
+  feat2: { src: 'src/pricecalc/double.py', testFile: 'tests/acceptance/test_double.py', stub: 'def double(n):\n    raise NotImplementedError\n', impl: 'def double(n):\n    return n * 2\n', test: 'from pricecalc.double import double\n\n\ndef test_REQ_010_a_doubles():\n    assert double(2) == 4\n' },
 };

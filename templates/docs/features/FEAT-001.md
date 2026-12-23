@@ -16,9 +16,10 @@
 - EC-1: <edge case; becomes a locked acceptance test>
 
 ## Issues
+- none
 
 ## Paths
-- <src/file>
+- <src/file> (planned)
 - tests/acceptance/<feature test file> (planned)
 
 ## Open questions

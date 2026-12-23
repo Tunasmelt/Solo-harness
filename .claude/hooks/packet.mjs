@@ -1,47 +1,54 @@
 // Worker lifecycle.
-// PreToolUse Agent|Task (main): take run.lock or deny. (SubagentStart cannot refuse a start, so the lock lives here.)
-// SubagentStart: bind agent_id, inject the packet as additionalContext.
-// SubagentStop: validate return.v1 (size, schema, content); block with reason, release lock on a valid return.
+// PreToolUse Agent|Task: take run.lock or refuse (SubagentStart cannot refuse, so the lock lives here).
+// PostToolUseFailure Agent|Task: a worker that never started gives the lock back.
+// SubagentStart: hand over the packet. SubagentStop: check the return, then free the lock.
 import fs from 'node:fs';
-import { readInput, root, loadConfig, loadState, saveState, H, readJSON, writeJSON, deny, block, context, allow, logHit } from './lib.mjs';
+import path from 'node:path';
+import { start, loadState, saveState, H, readJSON, writeJSON, deny, block, context, allow, logHit, logEvent, lockInfo, reclaimLock, activePacket, secretPatterns, isWorker } from './lib.mjs';
 
-const input = readInput();
-const r = root(input);
-const cfg = loadConfig(r);
+const { input, r, cfg } = start();
 const ev = input.hook_event_name;
 const lockFile = H(r, 'run.lock');
 const state = loadState(r);
 const run = state.active_run;
-const STALE_MS = (cfg.lock_stale_min || 30) * 60e3;
+const cap = cfg.return_max_bytes || 2048;
 
 if (ev === 'PreToolUse') {
-  const lock = readJSON(lockFile, null);
-  if (lock && Date.now() - lock.ts < STALE_MS) { logHit(r, 'R-lock'); deny(`[harness R-lock] worker ${lock.run_id} is still running. One worker at a time.`); }
-  if (lock) { // stale lock: crash recovery
-    const f = state.features[lock.feature];
-    if (f && f.state === 'red-running' && !f.reopen) { f.history.push({ ts: new Date().toISOString(), from: f.state, to: 'draft', note: `crash recovery ${lock.run_id}` }); f.state = 'draft'; }
-    logHit(r, 'R-lock-stale', lock.run_id);
-    fs.unlinkSync(lockFile); saveState(r, state);
-  }
-  if (!run || run.status !== 'briefed') { logHit(r, 'R-no-brief'); deny('[harness R-no-brief] run /brief first: no briefed packet is waiting.'); }
+  if (isWorker(input)) allow(); // scope.mjs refuses nested workers
+  const lock = lockInfo(r, cfg);
+  if (lock && !lock.stale) { logHit(r, 'R-lock', lock.run_id); deny(`[harness R-lock] worker ${lock.run_id} is still running. One worker at a time.`); }
+  if (lock) reclaimLock(r, state, lock);
+  if (!state.active_run || state.active_run.status !== 'briefed') { logHit(r, 'R-no-brief'); deny('[harness R-no-brief] no briefed packet is waiting. Run brief first. For a plain lookup: brief PROJECT reader "<question>".'); }
   writeJSON(lockFile, { run_id: run.run_id, feature: run.feature, ts: Date.now(), attempts: 0 });
   run.status = 'running'; saveState(r, state);
+  logEvent(r, 'worker', run.role, 'spawned', '', run.run_id);
+  allow();
+}
+
+if (ev === 'PostToolUseFailure') {
+  const lock = readJSON(lockFile, null);
+  if (lock && !lock.agent_id && !isWorker(input)) {
+    fs.unlinkSync(lockFile);
+    if (run?.run_id === lock.run_id) { run.status = 'briefed'; saveState(r, state); }
+    logEvent(r, 'worker', run?.role, 'spawn failed', String(input.error || ''), lock.run_id);
+  }
   allow();
 }
 
 if (ev === 'SubagentStart') {
-  if (!run) allow();
+  const lock = readJSON(lockFile, null);
+  if (!run || run.status !== 'running' || !lock) allow();
+  writeJSON(lockFile, { ...lock, agent_id: input.agent_id, ts: Date.now() });
   run.agent_id = input.agent_id; saveState(r, state);
-  const pk = fs.readFileSync(H(r, 'briefs', run.run_id + '.json'), 'utf8');
-  context('SubagentStart', `Your packet (the whole bar for this run; add no checks or reviews beyond it). Return exactly one JSON object matching return.v1, max ${cfg.return_max_bytes} bytes, details in out_dir:\n${pk}`);
+  context('SubagentStart', `First, Read the role skill file named in role_skill. Your packet below is the whole bar for this run; add no checks or reviews beyond it. Finish with exactly one JSON object matching return.v1 and nothing else, max ${cap} bytes: {"run_id","status":"done|blocked|needs-red-reopen","summary" (max 3 sentences),"evidence":[{"kind","path"}],"files_changed":[],"issues_opened":[],"confidence":"hypothesis|red-green|run-checked"}. Put details in out_dir.\n${JSON.stringify(activePacket(r, state))}`);
 }
 
 if (ev === 'SubagentStop') {
   const lock = readJSON(lockFile, null);
-  if (!lock) allow();
+  if (!lock || (lock.agent_id && input.agent_id && lock.agent_id !== input.agent_id)) allow();
   const msg = input.last_assistant_message || '';
   const problems = [];
-  if (Buffer.byteLength(msg) > cfg.return_max_bytes) problems.push(`return is ${Buffer.byteLength(msg)} B, cap ${cfg.return_max_bytes}`);
+  if (Buffer.byteLength(msg) > cap) problems.push(`return is ${Buffer.byteLength(msg)} B, cap ${cap}`);
   let ret = null;
   const m = msg.match(/\{[\s\S]*\}/);
   try { ret = m ? JSON.parse(m[0]) : null; } catch {}
@@ -52,17 +59,21 @@ if (ev === 'SubagentStop') {
     if (ret.status && !['done', 'blocked', 'needs-red-reopen'].includes(ret.status)) problems.push(`bad status ${ret.status}`);
     if (ret.confidence && !['hypothesis', 'red-green', 'run-checked'].includes(ret.confidence)) problems.push(`bad confidence ${ret.confidence}`);
     if (typeof ret.summary === 'string' && ret.summary.split(/[.!?](\s|$)/).filter(s => s && s.trim()).length > 3) problems.push('summary over 3 sentences');
+    const gone = (Array.isArray(ret.evidence) ? ret.evidence : []).map(e => e?.path).filter(p => p && !fs.existsSync(path.resolve(r, p)));
+    if (gone.length) problems.push(`evidence file does not exist: ${gone.join(', ')}`);
   }
+  for (const [n, re] of Object.entries(secretPatterns(cfg))) if (new RegExp(re).test(msg)) problems.push(`contains what looks like a key (${n})`);
   for (const f of cfg.return_forbidden || []) if (new RegExp(f).test(msg)) problems.push(`forbidden content /${f}/`);
   lock.attempts = (lock.attempts || 0) + 1;
   if (problems.length && lock.attempts < 3) {
-    writeJSON(lockFile, lock);
+    writeJSON(lockFile, { ...lock, ts: Date.now() });
     logHit(r, 'R-return', problems.join('; '));
-    block(`[harness R-return] ${problems.join('; ')}. Write details to ${run?.run_id ? `.harness/out/${run.run_id}/` : 'out_dir'} and reply with one return.v1 JSON object only.`);
+    block(`[harness R-return] ${problems.join('; ')}. Write details to .harness/out/${lock.run_id}/ and reply with one return.v1 JSON object only.`);
   }
-  writeJSON(H(r, 'out', lock.run_id, 'return.json'), { valid: problems.length === 0, problems, attempts: lock.attempts, raw_bytes: Buffer.byteLength(msg), ret });
+  writeJSON(H(r, 'out', lock.run_id, 'return.json'), { valid: !problems.length, problems, attempts: lock.attempts, raw_bytes: Buffer.byteLength(msg), ret: problems.length ? null : ret });
+  if (problems.length) fs.writeFileSync(H(r, 'out', lock.run_id, 'raw-return.txt'), msg);
   fs.unlinkSync(lockFile);
   if (run) { run.status = problems.length ? 'failed-return' : 'returned'; saveState(r, state); }
-  allow();
+  logEvent(r, 'worker', run?.role, problems.length ? 'bad return' : ret.status, problems.join('; ') || ret.summary, lock.run_id);
 }
 allow();

@@ -29,16 +29,21 @@ export function parseFeature(r, id) {
   const paths = (sections['paths'] || [])
     .map(l => l.match(/^\s*-\s+`?([^`\s]+)`?\s*(\(planned\))?/)).filter(Boolean)
     .map(m => ({ path: m[1], planned: Boolean(m[2]) }));
+  // Bullets that look like entries but don't parse would otherwise vanish silently.
+  const malformed = ['acceptance', 'edge cases', 'issues'].flatMap(n => (sections[n] || [])
+    .filter(l => /^\s*[-*]\s+\S/.test(l) && !/^\s*[-*]\s+none\b/i.test(l) && !/^\s*-\s+[A-Z]+-\d+(\.[a-z])?\s*:\s*.+$/.test(l)).map(l => `${n}: "${l.trim()}"`));
   const open = (sections['open questions'] || []).map(l => l.trim()).filter(l => l.startsWith('- ') && !/^-\s+none\b/i.test(l));
   const acceptance = bullets('acceptance').map(a => ({ ...a, review: /\[review\]/i.test(a.text) }));
   return {
-    id, text, reqs, acceptance, edge_cases: bullets('edge cases'), issues: bullets('issues'), paths, open,
+    id, text, reqs, acceptance, edge_cases: bullets('edge cases'), issues: bullets('issues'), paths, open, malformed,
   };
 }
 
 export function mappedIds(f) {
   return [...f.acceptance.filter(a => !a.review).map(a => a.id), ...f.edge_cases.map(e => e.id), ...f.issues.map(i => i.id)];
 }
+// What the locked tests promise. Rewording a line after the freeze changes this.
+export const contract = f => [...f.acceptance, ...f.edge_cases, ...f.issues].map(x => `${x.id}: ${x.text}`).sort().join('\n');
 export const reviewOnly = f => f.acceptance.filter(a => a.review).map(a => a.id);
 
 export function components(r) {

@@ -4,36 +4,33 @@
   ],
   "docs_globs": [
     "docs/**",
-    "*.md"
+    "*.md",
+    ".gitignore",
+    ".loop.json"
   ],
   "guarded": [
-    ".claude/**",
-    ".harness/**",
     "pytest.ini",
-    ".github/**",
-    ".env*"
+    "tox.ini",
+    ".github/**"
   ],
-  "closeout_paths": [
-    "docs/CHANGELOG.md",
-    "docs/HANDOFF.md"
-  ],
-  "secret_patterns": {
-    "anthropic": "sk-ant-[A-Za-z0-9_-]{20,}",
-    "github": "ghp_[A-Za-z0-9]{30,}"
-  },
+  "secret_patterns": {},
   "hard_stops": {
-    "force push": "git\\s+push\\s+.*(--force|-f\\b)",
-    "push to main": "git\\s+push\\s+\\S+\\s+main",
-    "reset --hard": "git\\s+reset\\s+--hard",
-    "rm -rf": "rm\\s+-rf?\\s"
+    "force push": "\\bgit\\b.*\\bpush\\b.*(\\s--force|\\s-\\w*f\\b|\\s\\+\\S)",
+    "push to main": "\\bgit\\b.*\\bpush\\b.*[\\s:/](main|master)\\b",
+    "reset --hard": "\\bgit\\b.*\\breset\\b.*--hard",
+    "git clean": "\\bgit\\b.*\\bclean\\b.*-\\w*f",
+    "delete branch": "\\bgit\\b.*\\bbranch\\b.*(\\s-D\\b|--delete)",
+    "skip hooks": "\\bgit\\b.*--no-verify",
+    "rm -r": "\\brm\\s+(-\\S+\\s+)*(-\\w*[rR]|--recursive)",
+    "database reset or push": "\\bsupabase\\s+db\\s+(push|reset)|\\b(DROP|TRUNCATE)\\s+(TABLE|DATABASE|SCHEMA)\\b",
+    "production deploy": "\\bvercel\\b.*--prod",
+    "publish package": "\\b(npm|pnpm|yarn)\\s+publish\\b|\\btwine\\s+upload\\b"
   },
   "packet_max_bytes": 6144,
   "return_max_bytes": 2048,
   "spill_max_bytes": 4096,
   "lock_stale_min": 30,
-  "return_forbidden": [
-    "sk-ant-"
-  ],
+  "return_forbidden": [],
   "freeze_chmod": true,
   "roles": {
     "test-writer": {
@@ -90,6 +87,17 @@
       "evidence": [
         "diagnosis.md"
       ]
+    },
+    "reader": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write"
+      ],
+      "evidence": [
+        "answer.md"
+      ]
     }
   },
   "test": {
@@ -122,16 +130,22 @@
     ],
     "frozen_extra": [
       "pytest.ini",
-      "tests/conftest.py"
+      "conftest.py",
+      "tests/conftest.py",
+      "tests/acceptance/conftest.py"
     ],
     "invalid_red_pattern": "NameError|ImportError|ModuleNotFoundError|SyntaxError|IndentationError|fixture .* not found",
     "lockfiles": [
-      "requirements.txt"
+      "requirements.txt",
+      "uv.lock",
+      "poetry.lock"
     ],
     "runtime_probe": [
       "python3",
       "--version"
     ],
     "timeout_s": 120
-  }
+  },
+  "read_max_bytes": 65536,
+  "lock_spawn_min": 3
 }

@@ -1,4 +1,7 @@
 // Dummy project 2: Node 22 + Vitest 5 (ESM). URL slug generator.
+import fs from 'node:fs';
+const preset = JSON.parse(fs.readFileSync(new URL('../templates/harness.config.node.json', import.meta.url), 'utf8'));
+
 const feature = `# FEAT-001 — Slugs
 
 ## Intent
@@ -85,30 +88,7 @@ export default {
     'docs/features/FEAT-001.md': feature,
   },
   setup: 'npm install --no-audit --no-fund --silent',
-  config: {
-    protected_branches: ['main'],
-    docs_globs: ['docs/**', '*.md'],
-    guarded: ['.claude/**', '.harness/**', 'vitest.config.js', '.github/**', '.env*'],
-    closeout_paths: ['docs/CHANGELOG.md', 'docs/HANDOFF.md'],
-    secret_patterns: { anthropic: 'sk-ant-[A-Za-z0-9_-]{20,}', github: 'ghp_[A-Za-z0-9]{30,}' },
-    hard_stops: { 'force push': 'git\\s+push\\s+.*(--force|-f\\b)', 'push to main': 'git\\s+push\\s+\\S+\\s+main', 'reset --hard': 'git\\s+reset\\s+--hard', 'rm -rf': 'rm\\s+-rf?\\s', 'npm publish': 'npm\\s+publish' },
-    packet_max_bytes: 6144, return_max_bytes: 2048, spill_max_bytes: 4096, lock_stale_min: 30,
-    return_forbidden: ['ZQX-LEAK-7731', 'sk-ant-'],
-    freeze_chmod: true,
-    roles: {
-      'test-writer': { tools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash(npx vitest run:*)'], evidence: ['failing run per mapped id'] },
-      'feature-dev': { tools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash(npx vitest run:*)'], evidence: ['passing run'] },
-      verifier: { tools: ['Read', 'Grep', 'Glob', 'Write', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)'], evidence: ['findings.md'] },
-      debugger: { tools: ['Read', 'Grep', 'Glob', 'Write', 'Bash(npx vitest run:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)'], evidence: ['diagnosis.md'] },
-    },
-    test: {
-      command: ['node_modules/.bin/vitest', 'run', '--reporter=junit', '--outputFile={junit}', '{tests}'],
-      cwd: '.', env_allow: ['PATH', 'HOME', 'TMPDIR'], env_set: { CI: '1', NO_COLOR: '1' },
-      acceptance_globs: ['tests/acceptance/**'], unit_globs: ['tests/unit/**'], unit_paths: ['tests/unit'], frozen_extra: ['vitest.config.js'],
-      invalid_red_pattern: 'ReferenceError|SyntaxError|Cannot find module|Failed to load url|does not provide an export',
-      lockfiles: ['package-lock.json'], runtime_probe: ['node', '--version'], timeout_s: 120,
-    },
-  },
+  config: { ...preset, return_forbidden: ['ZQX-LEAK-7731'] },
   src: 'src/slugify.js',
   srcImpl: impl,
   srcBuggy: `export function slugify(input, max = 50) {
@@ -145,4 +125,6 @@ it("[ISS-001] runs of spaces and hyphens collapse to one hyphen", () => {
   unitCmd: 'npx vitest run tests/unit',
   reviewId: 'REQ-002.b',
   unrelated: 'src/util.js',
+  lateConfig: 'vitest.config.ts',
+  feat2: { src: 'src/double.js', testFile: 'tests/acceptance/double.test.js', stub: "export function double(n) {\n  throw new Error('not implemented');\n}\n", impl: 'export function double(n) {\n  return n * 2;\n}\n', test: "import { it, expect } from 'vitest';\nimport { double } from '../../src/double.js';\n\nit('[REQ-010.a] doubles', () => {\n  expect(double(2)).toBe(4);\n});\n" },
 };
