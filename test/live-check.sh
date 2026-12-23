@@ -4,6 +4,8 @@
 # Covers: hooks actually fire under Claude Code, spill on real Bash output, marker never reaching
 # the main transcript, a rejected worker return never reaching the parent, frozen-test edit refused.
 set -u
+command -v claude >/dev/null || { echo "Claude Code is not installed in this shell. Install it here, then run this again."; exit 1; }
+claude auth status 2>/dev/null | grep -Eq '"loggedIn": *true' || { echo "Claude Code is not signed in for this shell. Run: claude auth login   then run this again."; exit 1; }
 H="$(cd "$(dirname "$0")/.." && pwd)"; P="${1:-/tmp/v3-live}"
 node "$H/test/drive.mjs" "$H/test/scenario-pricecalc.mjs" "$P" > /dev/null || { echo "setup failed"; exit 1; }
 cd "$P"; git add -A >/dev/null; git commit -qm "live-check start" || true
