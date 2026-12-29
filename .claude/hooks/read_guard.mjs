@@ -17,9 +17,15 @@ if (p.startsWith('.harness/')) {
     if (!ok) no('R-read', 'workers read only their own out_dir.');
   }
 }
-if (!isWorker(input) && input.tool_name === 'Read' && !ti.limit && !/\.(png|jpe?g|gif|webp|pdf|ipynb)$/i.test(p)) {
-  const max = cfg.read_max_bytes || 65536;
-  let size = 0; try { size = fs.statSync(path.resolve(r, ti.file_path)).size; } catch {}
-  if (size > max) no('R-big-read', `${p} is ${size} bytes. Read part of it (offset + limit), or run: brief PROJECT reader "<question about ${p}>"`);
+if (!isWorker(input) && input.tool_name === 'Read' && !/\.(png|jpe?g|gif|webp|pdf|ipynb)$/i.test(p)) {
+  const max = cfg.read_max_bytes || 16384;
+  const file = path.resolve(r, ti.file_path || '');
+  let size = 0; try { size = fs.statSync(file).size; } catch {}
+  // Count what this call would load, not the file: a huge limit is still a whole read. No limit counts as the rest of the file.
+  if (size > max) {
+    const from = Math.max(0, (Number(ti.offset) || 1) - 1);
+    const part = Buffer.byteLength(fs.readFileSync(file, 'utf8').split('\n').slice(from, Number(ti.limit) ? from + Number(ti.limit) : undefined).join('\n'));
+    if (part > max) no('R-big-read', `this would load ${part} bytes of ${p} (cap ${max}). Read a smaller part (offset + limit), or run: brief PROJECT reader "<question about ${p}>"`);
+  }
 }
 allow();

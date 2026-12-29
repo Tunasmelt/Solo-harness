@@ -471,11 +471,17 @@ const bashTry = (command, agent) => { const v = preChain('Bash', { command }, ag
   W('fixtures/huge.txt', 'line\n'.repeat(30000));
   const r1 = preChain('Read', { file_path: Wx('fixtures/huge.txt') }); au('reading a huge file into the main chat is refused', 'deny:R-big-read', `${r1.v}:${ruleOf(r1.why)}`);
   au('reading part of it is fine', 'allow', preChain('Read', { file_path: Wx('fixtures/huge.txt'), limit: 50 }).v);
+  const med = Array.from({ length: 1200 }, (_, i) => `row ${i} ${'.'.repeat(30)}`).join('\n'); W('fixtures/medium.txt', med); // about 45 KB
+  const readMed = (x, a) => { const v = preChain('Read', { file_path: Wx('fixtures/medium.txt'), ...x }, a); return v.v === 'deny' ? `deny:${ruleOf(v.why)}` : v.v; };
+  au('reading a medium file whole into the main chat is refused', 'deny:R-big-read', readMed({}));
+  au('a large limit does not get round the read cap', 'deny:R-big-read', readMed({ limit: 5000 }));
+  au('a small part of a medium file is fine', 'allow', readMed({ offset: 900, limit: 50 }));
   const br = cli(['brief', 'PROJECT', 'reader', 'what is on line 5 of the spill?']); au('brief a reader without a feature', 'ok', br.ok ? 'ok' : 'fail', br.raw);
   const wr = spawnWorker();
   au('reader may open saved output', 'allow', preChain('Read', { file_path: Wx('.harness/out/spill/x.txt') }, wr.agent).v);
+  au('a reader worker may read a medium file whole', 'allow', readMed({}, wr.agent));
   au('reader cannot touch code', 'deny:R-scope', editTry(S.src, 'x', wr.agent));
-  if (wr.agent) finish(wr.agent, ret()); fs.rmSync(Wx('fixtures/huge.txt')); fs.rmSync(Wx('.harness/run.lock'), { force: true });
+  if (wr.agent) finish(wr.agent, ret()); fs.rmSync(Wx('fixtures/huge.txt')); fs.rmSync(Wx('fixtures/medium.txt')); fs.rmSync(Wx('.harness/run.lock'), { force: true });
   commit('tidy');
 
   // --- a feature whose module does not exist yet ---

@@ -2,7 +2,7 @@
 
 ## 3.2.0 (2026-12-24)
 
-**Upgrading from 3.1:** run `install.mjs` on the project again, then `node .claude/harness/harness.mjs repair` once inside it.
+**Upgrading from 3.1:** run `install.mjs` on the project again, then `node .claude/harness/harness.mjs repair` once inside it. The installer keeps your config, so if `.claude/harness.config.json` has `"read_max_bytes": 65536`, change it to `16384` yourself.
 
 ### Added
 - `regress` re-runs every finished feature after new work. `unlock` frees a dead worker's lock. `repair` restores damaged records.
@@ -22,6 +22,7 @@
 - A missing config, a hook crash or a damaged record now blocks the action instead of letting it through.
 - Commands that fail are checked too, so a locked test changed by one is caught.
 - Test config added after the freeze, and reworded acceptance lines, can no longer weaken locked tests.
+- Medium-sized files no longer flood the main chat: a read is measured by what it would load, capped at 16 KB (was 64 KB), and a large `limit` can't get round it.
 - `.env` can't be read or printed. More kinds of key are recognised, including in shell writes.
 - Switching branches no longer marks a feature invalid.
 

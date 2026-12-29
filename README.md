@@ -114,7 +114,7 @@ All commands start with `node .claude/harness/harness.mjs`.
 | `scope` | Before every worker action | Refuses tools and files outside the packet, and chained or piped shell commands |
 | `edit_guard` | Before a file edit | Refuses edits to locked tests, new test config that could switch them off, harness files and `.env`, code on `main`, and text that looks like a real key |
 | `bash_guard` | Before and after a shell command | **Asks you** before `accept`, `reopen-red`, `repair` and `unlock`, and before risky commands: force push, push to `main`, `reset --hard`, `rm -r`, database resets, production deploys, publishing. Refuses `curl \| sh` and printing `.env`. Afterwards, even if the command failed, checks what really changed: locked tests, harness files, secrets, code on `main`, files outside a worker's brief |
-| `read_guard` | Before a file read | Keeps `.env` closed, session logs closed except during a retro, and workers out of each other's folders. Refuses to load a file over 64 KB whole into the main chat |
+| `read_guard` | Before a file read | Keeps `.env` closed, session logs closed except during a retro, and workers out of each other's folders. Refuses a read that would load more than 16 KB into the main chat |
 | `packet` | When a worker starts or stops | Allows one worker at a time, delivers the packet, checks the return, frees the lock if a start fails |
 | `spill` | After a shell command or MCP call in the main session | Saves output over 4 KB to disk and shows a short preview. Replaces a worker's bad return |
 | `session` | Session start, end of turn, before compaction, session end | Loads and writes the handoff and resume notes. Runs `init.sh` as a smoke test if your project has one |
@@ -190,8 +190,8 @@ The harness keeps its own records in `.harness/`, which git ignores. They stay o
 
 | Check | Result |
 |---|---|
-| Python/pytest dummy project | 146/146 |
-| Node/Vitest dummy project | 146/146 |
+| Python/pytest dummy project | 150/150 |
+| Node/Vitest dummy project | 150/150 |
 | Installer | 9/9 |
 | Inside a live Claude Code session | **Not run yet** |
 

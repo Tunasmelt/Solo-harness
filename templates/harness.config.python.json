@@ -146,6 +146,6 @@
     ],
     "timeout_s": 120
   },
-  "read_max_bytes": 65536,
+  "read_max_bytes": 16384,
   "lock_spawn_min": 3
 }
